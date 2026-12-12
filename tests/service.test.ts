@@ -2030,6 +2030,37 @@ describe('one-off occurrences', () => {
     }
   });
 
+  it('dates the class the way booking messages do, not as an ISO date', async () => {
+    // Booking notifications read "Tue 11 Aug"; this one used to read
+    // "2026-08-11", so two messages about the same class looked unrelated.
+    const linked = await linkedProfile();
+    await repo.upsertProfile({ ...linked, telegramChatId: '4242', notifyChannel: 'telegram' });
+    const withChat = (await repo.getProfile(USER_ID))!;
+    const sub = await addSubscription(config, withChat, BODYPUMP, nowMs);
+    expect(firstClassDate(sub)).toBe('2026-08-11');
+
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        sent.push(String(JSON.parse(String(init?.body)).text));
+        return new Response('{}', { status: 200 });
+      }),
+    );
+    config.telegramBotToken = 'bot-token';
+
+    try {
+      gymUnavailable();
+      await reviewNextOccurrences(config, withChat, nowMs);
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain('Bodypump at Tapiola on Tue 11 Aug');
+      expect(sent[0]).not.toContain('2026-08-11');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reads each centre once however many classes are checked there', async () => {
     const profile = await linkedProfile();
     await addSubscription(config, profile, BODYPUMP, nowMs);

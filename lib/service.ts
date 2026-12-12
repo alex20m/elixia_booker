@@ -29,7 +29,7 @@ import { zonedWallClockToInstant } from './schedule';
 import { importEncryptionKey, decryptJson, encryptJson, DecryptionError } from './auth/crypto';
 import { DuplicateSubscriptionError } from './db/repo';
 import { releasesFor, releasesInRange } from './planner';
-import { executeBooking, describeReport } from './booking';
+import { executeBooking, describeReport, friendlyDate } from './booking';
 import { Logger } from './logger';
 import { isValidFromAddress } from './email';
 import { notifyUser } from './notify';
@@ -1470,7 +1470,7 @@ export async function reviewNextOccurrences(
           config,
           profile,
           logger,
-          `ℹ️ ${subscription.className} · ${next.classDate} at ${subscription.center} is not on ` +
+          `ℹ️ ${subscription.className} at ${subscription.center} on ${friendlyDate(next.classDate)} is not on ` +
             `Elixia's schedule for that date, so it will not be booked for this occurrence. It may ` +
             `be a one-off change — later dates are checked automatically.`,
           nowMs,
