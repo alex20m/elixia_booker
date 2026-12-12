@@ -467,7 +467,7 @@ const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  * out is the one in the string. Anything zone-aware here can land a day off,
  * and a message naming the wrong day is worse than one naming no day at all.
  */
-function friendlyDate(classDate: string): string {
+export function friendlyDate(classDate: string): string {
   const [year, month, day] = classDate.split('-').map(Number);
   const weekday = SHORT_WEEKDAYS[new Date(Date.UTC(year!, month! - 1, day!)).getUTCDay()];
   return `${weekday} ${day} ${SHORT_MONTHS[month! - 1]}`;
