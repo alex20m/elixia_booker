@@ -114,6 +114,7 @@ export function createMemoryRepo(): MemoryRepo {
         startTime: input.startTime,
         priority: input.priority,
         enabled: true,
+        ...(input.onceOnDate !== undefined ? { onceOnDate: input.onceOnDate } : {}),
         ...(input.bookingWindowDays !== undefined
           ? { bookingWindowDays: input.bookingWindowDays }
           : {}),
@@ -121,6 +122,24 @@ export function createMemoryRepo(): MemoryRepo {
       };
       subscriptions.set(subscription.id, subscription);
       return subscription;
+    },
+
+    async restartSubscription(userId, id, onceOnDate) {
+      const existing = subscriptions.get(id);
+      if (!existing || existing.userId !== userId) return null;
+      const {
+        onceOnDate: _date,
+        unlistedSinceMs: _unlisted,
+        unavailableClassDate: _unavailable,
+        ...rest
+      } = existing;
+      const restarted: Subscription = {
+        ...rest,
+        enabled: true,
+        ...(onceOnDate !== null ? { onceOnDate } : {}),
+      };
+      subscriptions.set(id, restarted);
+      return restarted;
     },
 
     async deleteSubscription(userId, id) {

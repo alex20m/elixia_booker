@@ -447,6 +447,36 @@ describe('subscriptions', () => {
     expect((await repo.listSubscriptions(BOB))[0]?.instructorName).toBeUndefined();
   });
 
+  it('keeps the one date a class is to be booked for, and none for a weekly class', async () => {
+    const once = await repo.createSubscription({
+      userId: ALICE,
+      className: 'Yoga',
+      center: 'Tapiola',
+      weekday: 'monday',
+      startTime: '18:00',
+      priority: 1,
+      onceOnDate: '2026-08-10',
+    });
+    expect(once.onceOnDate).toBe('2026-08-10');
+    expect((await repo.listSubscriptions(ALICE))[0]?.onceOnDate).toBe('2026-08-10');
+    expect((await addClass(ALICE, 'Bodypump')).onceOnDate).toBeUndefined();
+  });
+
+  it('restarts a finished class with a clean slate, for its owner only', async () => {
+    const { id } = await addClass(ALICE, 'Bodypump');
+    await repo.setSubscriptionEnabled(ALICE, id, false);
+    await repo.setSubscriptionUnlisted(ALICE, id, Date.UTC(2026, 7, 1));
+    await repo.setSubscriptionUnavailableDate(ALICE, id, '2026-08-10');
+
+    expect(await repo.restartSubscription(BOB, id, '2026-08-17')).toBeNull();
+    const restarted = await repo.restartSubscription(ALICE, id, '2026-08-17');
+    expect(restarted).toMatchObject({ id, enabled: true, onceOnDate: '2026-08-17' });
+    expect(restarted?.unlistedSinceMs).toBeUndefined();
+    expect(restarted?.unavailableClassDate).toBeUndefined();
+
+    expect((await repo.restartSubscription(ALICE, id, null))?.onceOnDate).toBeUndefined();
+  });
+
   it('reports not-found rather than failing when the id is not a uuid at all', async () => {
     // Reachable from the API as /api/subscriptions/<anything>; a raw Postgres
     // cast error here would be a 500 where the user deserves a 404.

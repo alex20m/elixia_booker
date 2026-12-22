@@ -53,7 +53,7 @@ export interface ResolvedClass {
   durationMin: number;
 }
 
-/** One class you want booked, every week. */
+/** One class you want booked: every week, or on one date only. */
 export interface DesiredClass {
   /** Stable local identifier, used in logs and notifications. */
   id: string;
@@ -70,6 +70,8 @@ export interface DesiredClass {
   bookingWindowDays?: number;
   /** Set false to keep the entry but stop acting on it. */
   enabled?: boolean;
+  /** Book only the class on this date (YYYY-MM-DD). Absent means every week. */
+  onceOnDate?: string;
 }
 
 export interface BookingConfig {
@@ -487,7 +489,7 @@ export function isConfigured(profile: Profile): profile is ConfiguredProfile {
   );
 }
 
-/** One class a user wants booked, every week. */
+/** One class a user wants booked: every week, or on one date only. */
 export interface Subscription {
   id: string;
   userId: string;
@@ -500,6 +502,14 @@ export interface Subscription {
   enabled: boolean;
   /** Overrides the profile's tier for this class only. */
   bookingWindowDays?: number;
+  /**
+   * The single class date (YYYY-MM-DD) to book, or absent for every week.
+   *
+   * Once that date's booking has opened the subscription is finished: it is
+   * never scheduled again and is left out of the dashboard, but the row stays
+   * because its booking history points at it.
+   */
+  onceOnDate?: string;
   /**
    * When this class was first found missing from Elixia's published schedule,
    * or absent while it is listed.

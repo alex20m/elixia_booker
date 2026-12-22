@@ -104,6 +104,20 @@ function nextRelease(
   ).find((r) => r.releaseEpochMs > nowMs);
 }
 
+/**
+ * Whether a class wanted only once has had its one chance to be booked.
+ *
+ * Read off the clock rather than stored, whatever the attempt came to: the
+ * user asked for one date, and booking another after a miss is not that.
+ */
+function isFinished(subscription: Subscription, profile: Profile, nowMs: number): boolean {
+  return (
+    subscription.onceOnDate !== undefined &&
+    isConfigured(profile) &&
+    nextRelease(subscription, profile, nowMs, timingConfig(profile)) === undefined
+  );
+}
+
 /** A problem to report back to the browser, with the status it deserves. */
 export class ServiceError extends Error {
   constructor(
@@ -883,7 +897,10 @@ export async function buildDashboard(
   profile: ConfiguredProfile,
   nowMs: number,
 ): Promise<DashboardView> {
-  const subscriptions = await config.repo.listSubscriptions(profile.id);
+  // A finished one-time class is history, and shown there instead.
+  const subscriptions = (await config.repo.listSubscriptions(profile.id)).filter(
+    (s) => !isFinished(s, profile, nowMs),
+  );
   const timings = timingConfig(profile);
 
   const withNext = subscriptions.map((s) => ({ s, next: nextRelease(s, profile, nowMs, timings) }));
@@ -939,6 +956,8 @@ export interface SubscriptionInput {
   center?: string;
   weekday?: string;
   startTime?: string;
+  /** True to book only the next class whose booking opens, not every week. */
+  once?: boolean;
 }
 
 export async function addSubscription(
@@ -978,19 +997,46 @@ export async function addSubscription(
 
   const existing = await config.repo.listSubscriptions(profile.id);
 
+  // The listing's own spelling and padding, not the submitted one: booking
+  // matches these against the schedule exactly, so "bodypump" or "9:00"
+  // would resolve to nothing on the day.
+  const slot = { className: match.className, center, weekday, startTime: match.startTime };
+  const priority = existing.length + 1;
+
+  let onceOnDate: string | undefined;
+  if (input.once === true) {
+    const next = isConfigured(profile)
+      ? releasesFor({ id: 'new', ...slot, priority }, nowMs, timingConfig(profile)).find(
+          (r) => r.releaseEpochMs > nowMs,
+        )
+      : undefined;
+    // Never saved without its date: that would be a weekly booking.
+    if (!next) throw new ServiceError('Could not work out the next date for that class', 409);
+    onceOnDate = next.classDate;
+  }
+
+  // A one-time class that is over still holds its row, so adding the same
+  // class again picks that row back up instead of being refused as a duplicate.
+  const finished = existing.find(
+    (s) =>
+      isSameClass(match, s) &&
+      s.center.toLowerCase() === center.toLowerCase() &&
+      isFinished(s, profile, nowMs),
+  );
+
   let subscription: Subscription;
   try {
-    subscription = await config.repo.createSubscription({
-      userId: profile.id,
-      // The listing's own spelling and padding, not the submitted one: booking
-      // matches these against the schedule exactly, so "bodypump" or "9:00"
-      // would resolve to nothing on the day.
-      className: match.className,
-      center,
-      weekday,
-      startTime: match.startTime,
-      priority: existing.length + 1,
-    });
+    const restarted = finished
+      ? await config.repo.restartSubscription(profile.id, finished.id, onceOnDate ?? null)
+      : null;
+    subscription =
+      restarted ??
+      (await config.repo.createSubscription({
+        userId: profile.id,
+        ...slot,
+        priority,
+        ...(onceOnDate !== undefined ? { onceOnDate } : {}),
+      }));
   } catch (err) {
     // The database's unique index is the real guard — it also stops two
     // concurrent requests from both getting through.
@@ -1332,7 +1378,9 @@ export async function reviewListedClasses(
 ): Promise<void> {
   if (profile.elixiaStatus !== 'ok') return;
 
-  const subscriptions = (await config.repo.listSubscriptions(profile.id)).filter((s) => s.enabled);
+  const subscriptions = (await config.repo.listSubscriptions(profile.id)).filter(
+    (s) => s.enabled && !isFinished(s, profile, nowMs),
+  );
   const centers = [...new Set(subscriptions.map((s) => s.center))];
   const logger = new Logger();
 
@@ -1471,8 +1519,10 @@ export async function reviewNextOccurrences(
           profile,
           logger,
           `ℹ️ ${subscription.className} at ${subscription.center} on ${friendlyDate(next.classDate)} is not on ` +
-            `Elixia's schedule for that date, so it will not be booked for this occurrence. It may ` +
-            `be a one-off change — later dates are checked automatically.`,
+            `Elixia's schedule for that date, so it will not be booked for this occurrence. ` +
+            (subscription.onceOnDate === undefined
+              ? `It may be a one-off change — later dates are checked automatically.`
+              : `You asked for this date only, so no other date will be booked.`),
           nowMs,
         );
       } else if (subscription.unavailableClassDate !== undefined) {
@@ -1690,7 +1740,9 @@ export async function refreshInstructors(
 ): Promise<void> {
   if (profile.elixiaStatus !== 'ok') return;
 
-  const subscriptions = (await config.repo.listSubscriptions(profile.id)).filter((s) => s.enabled);
+  const subscriptions = (await config.repo.listSubscriptions(profile.id)).filter(
+    (s) => s.enabled && !isFinished(s, profile, nowMs),
+  );
   const centers = [...new Set(subscriptions.map((s) => s.center))];
   const logger = new Logger();
 

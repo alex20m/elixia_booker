@@ -22,6 +22,9 @@ is done.
   and both count as success.
 - A class doesn't appear on the schedule until its booking window opens, so
   its id is resolved right before booking if it wasn't available earlier.
+- A class is booked every week, or just once: a one-time class is pinned to
+  the next date whose booking opens, gets that one attempt, and then leaves the
+  list. Its result stays in Activity.
 - Each class shows who's currently down to run it, refreshed nightly by its
   own job (`/api/cron/instructors`) — kept apart from booking and reindexing
   so a change to how instructor names are read can't affect either.

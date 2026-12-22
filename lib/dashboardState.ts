@@ -50,8 +50,15 @@ export function describeUnlisted(unlistedSinceMs: number | undefined): string | 
 export function describeUnavailable(
   nextClassDate: string | null,
   unavailableClassDate: string | undefined,
+  once = false,
 ): string | null {
   if (nextClassDate === null || unavailableClassDate !== nextClassDate) return null;
+  if (once) {
+    return (
+      `Not on Elixia's schedule for ${nextClassDate}, the only date you asked for, so it will ` +
+      `not be booked unless it comes back — checked again every night.`
+    );
+  }
   return (
     `Not on Elixia's schedule for ${nextClassDate}, so it will not be booked for this date. ` +
     `This class can run one-off, so it may still be there for a later date — checked again ` +

@@ -393,6 +393,11 @@ function Combobox({
   );
 }
 
+const REPEAT_OPTIONS = [
+  { id: 'repeat-weekly', once: false, label: 'Every week' },
+  { id: 'repeat-once', once: true, label: 'Just once' },
+] as const;
+
 export default function AddClass({ refresh }: { refresh: () => Promise<void> }) {
   const [centers, setCenters] = useState<Remote<CenterOption[]>>({ status: 'loading' });
   /** Elixia's numeric club id: filtering by it skips a whole page fetch. */
@@ -409,6 +414,8 @@ export default function AddClass({ refresh }: { refresh: () => Promise<void> }) 
   const [className, setClassName] = useState('');
   /** Which of that class's weekly slots, as `weekday|HH:MM`. */
   const [slot, setSlot] = useState('');
+  /** Whether to book the next one only, rather than every week. */
+  const [once, setOnce] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -600,6 +607,32 @@ export default function AddClass({ refresh }: { refresh: () => Promise<void> }) 
         />
       </div>
 
+      <div className="field mt-s">
+        <span className="field-label" id="s-repeat-label">
+          How often
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="s-repeat-label">
+          {REPEAT_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              id={option.id}
+              type="button"
+              role="radio"
+              aria-checked={once === option.once}
+              className="segment"
+              onClick={() => setOnce(option.once)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <p className="hint mt-xs">
+          {once
+            ? 'Books the next class whose booking opens, then stops.'
+            : 'Books this class every week until you pause or remove it.'}
+        </p>
+      </div>
+
       {centers.status === 'error' && (
         <div className="banner banner-err mt-s">
           <span>{centers.message}</span>
@@ -632,9 +665,12 @@ export default function AddClass({ refresh }: { refresh: () => Promise<void> }) 
               center: centerName,
               weekday: chosen.weekday,
               startTime: chosen.startTime,
+              ...(once ? { once: true } : {}),
             }),
           });
           chooseClass('');
+          // Weekly is the default for every class, not just the first one.
+          setOnce(false);
           await refresh();
         }}
       >
