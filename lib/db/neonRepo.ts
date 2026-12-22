@@ -42,7 +42,8 @@ const PROFILE_COLUMNS = `
 const SUBSCRIPTION_COLUMNS = `
   id, user_id, class_name, center, weekday, start_time,
   priority, enabled, booking_window_days, unlisted_since, instructor_name,
-  to_char(unavailable_class_date, 'YYYY-MM-DD') as unavailable_class_date, created_at
+  to_char(unavailable_class_date, 'YYYY-MM-DD') as unavailable_class_date,
+  to_char(once_on_date, 'YYYY-MM-DD') as once_on_date, created_at
 `;
 
 const str = (value: unknown): string => String(value);
@@ -91,6 +92,7 @@ const toSubscription = (row: SqlRow): Subscription => ({
   ...(row.unlisted_since ? { unlistedSinceMs: toMs(row.unlisted_since) } : {}),
   ...(row.instructor_name ? { instructorName: str(row.instructor_name) } : {}),
   ...(row.unavailable_class_date ? { unavailableClassDate: str(row.unavailable_class_date) } : {}),
+  ...(row.once_on_date ? { onceOnDate: str(row.once_on_date) } : {}),
   createdAtMs: toMs(row.created_at),
 });
 
@@ -255,9 +257,10 @@ export function createNeonRepo(sql: Sql): Repo {
       try {
         const rows = await sql.query(
           `insert into public.subscriptions (
-             user_id, class_name, center, weekday, start_time, priority, booking_window_days
+             user_id, class_name, center, weekday, start_time, priority, booking_window_days,
+             once_on_date
            )
-           values ($1, $2, $3, $4, $5, $6, $7)
+           values ($1, $2, $3, $4, $5, $6, $7, $8::date)
            returning ${SUBSCRIPTION_COLUMNS}`,
           [
             subscription.userId,
@@ -267,6 +270,7 @@ export function createNeonRepo(sql: Sql): Repo {
             subscription.startTime,
             subscription.priority,
             subscription.bookingWindowDays ?? null,
+            subscription.onceOnDate ?? null,
           ],
         );
         return toSubscription(rows[0]!);
@@ -276,6 +280,20 @@ export function createNeonRepo(sql: Sql): Repo {
         if (isUniqueViolation(err)) throw new DuplicateSubscriptionError();
         throw err;
       }
+    },
+
+    async restartSubscription(userId, id, onceOnDate) {
+      const rows = await rowsOrNoneForBadId(() =>
+        sql.query(
+          `update public.subscriptions
+           set once_on_date = $3::date, enabled = true,
+               unlisted_since = null, unavailable_class_date = null
+           where user_id = $1 and id = $2::uuid
+           returning ${SUBSCRIPTION_COLUMNS}`,
+          [userId, id, onceOnDate],
+        ),
+      );
+      return rows[0] ? toSubscription(rows[0]) : null;
     },
 
     async deleteSubscription(userId, id) {

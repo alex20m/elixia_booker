@@ -38,6 +38,49 @@ export function formatDate(wall: Pick<WallClock, 'year' | 'month' | 'day'>): str
   return `${wall.year}-${pad(wall.month)}-${pad(wall.day)}`;
 }
 
+/** The booking for one concrete class date. */
+function planFor(
+  desired: DesiredClass,
+  date: WallClock,
+  windowDays: number,
+  timeZone: string,
+): PlannedBooking {
+  const release = computeReleaseInstant({
+    classStart: date,
+    bookingWindowDays: windowDays,
+    timeZone,
+  });
+  return {
+    desired,
+    releaseEpochMs: release.epochMs,
+    classEpochMs: release.classEpochMs,
+    classDate: formatDate(date),
+    ...(release.resolution === 'exact' ? {} : { releaseNote: release.resolution }),
+  };
+}
+
+/**
+ * The one booking of a class wanted on a single date, or null for a weekly one.
+ *
+ * Computed from the date itself rather than found by the weekly scans below: a
+ * membership change can move its release outside the span they walk, and a
+ * booking the scan misses would look finished before it was ever attempted.
+ */
+function planOnce(
+  desired: DesiredClass,
+  config: Pick<BookingConfig, 'timeZone' | 'bookingWindowDays'>,
+): PlannedBooking | null {
+  if (desired.onceOnDate === undefined) return null;
+  const [year = 0, month = 0, day = 0] = desired.onceOnDate.split('-').map(Number);
+  const { hour, minute } = parseStartTime(desired.startTime);
+  return planFor(
+    desired,
+    { year, month, day, hour, minute, second: 0 },
+    desired.bookingWindowDays ?? config.bookingWindowDays,
+    config.timeZone,
+  );
+}
+
 /**
  * How wide a net to cast when looking for the class occurrence whose booking
  * opens around now. The release for a class N days out lands N days before it,
@@ -56,6 +99,9 @@ export function releasesFor(
   nowMs: number,
   config: Pick<BookingConfig, 'timeZone' | 'bookingWindowDays'>,
 ): PlannedBooking[] {
+  const once = planOnce(desired, config);
+  if (once) return [once];
+
   const { hour, minute } = parseStartTime(desired.startTime);
   const windowDays = desired.bookingWindowDays ?? config.bookingWindowDays;
   const today = instantToWallClock(nowMs, config.timeZone);
@@ -68,19 +114,7 @@ export function releasesFor(
     const date = subtractCalendarDays({ ...today, hour, minute, second: 0 }, -offset);
     if (weekdayOf(date) !== desired.weekday) continue;
 
-    const release = computeReleaseInstant({
-      classStart: date,
-      bookingWindowDays: windowDays,
-      timeZone: config.timeZone,
-    });
-
-    out.push({
-      desired,
-      releaseEpochMs: release.epochMs,
-      classEpochMs: release.classEpochMs,
-      classDate: formatDate(date),
-      ...(release.resolution === 'exact' ? {} : { releaseNote: release.resolution }),
-    });
+    out.push(planFor(desired, date, windowDays, config.timeZone));
   }
 
   return out.sort((a, b) => a.releaseEpochMs - b.releaseEpochMs);
@@ -99,6 +133,9 @@ export function releasesInRange(
   toMs: number,
   config: Pick<BookingConfig, 'timeZone' | 'bookingWindowDays'>,
 ): PlannedBooking[] {
+  const once = planOnce(desired, config);
+  if (once) return once.releaseEpochMs >= fromMs && once.releaseEpochMs <= toMs ? [once] : [];
+
   const { hour, minute } = parseStartTime(desired.startTime);
   const windowDays = desired.bookingWindowDays ?? config.bookingWindowDays;
   const start = instantToWallClock(fromMs, config.timeZone);
@@ -110,21 +147,10 @@ export function releasesInRange(
     const date = subtractCalendarDays({ ...start, hour, minute, second: 0 }, -offset);
     if (weekdayOf(date) !== desired.weekday) continue;
 
-    const release = computeReleaseInstant({
-      classStart: date,
-      bookingWindowDays: windowDays,
-      timeZone: config.timeZone,
-    });
+    const planned = planFor(desired, date, windowDays, config.timeZone);
+    if (planned.releaseEpochMs < fromMs || planned.releaseEpochMs > toMs) continue;
 
-    if (release.epochMs < fromMs || release.epochMs > toMs) continue;
-
-    out.push({
-      desired,
-      releaseEpochMs: release.epochMs,
-      classEpochMs: release.classEpochMs,
-      classDate: formatDate(date),
-      ...(release.resolution === 'exact' ? {} : { releaseNote: release.resolution }),
-    });
+    out.push(planned);
   }
 
   return out.sort((a, b) => a.releaseEpochMs - b.releaseEpochMs);

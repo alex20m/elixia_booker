@@ -688,6 +688,41 @@ describe('choosing when', () => {
     ]);
   });
 
+  const repeatOption = (id: string): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>(`#${id}`)!;
+
+  it('repeats every week unless told otherwise', async () => {
+    await render();
+    expect(repeatOption('repeat-weekly').getAttribute('aria-checked')).toBe('true');
+    expect(repeatOption('repeat-once').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('asks for a single booking when that is chosen, then goes back to weekly', async () => {
+    // Back to weekly afterwards: a leftover "once" would quietly stop the next
+    // class added from ever booking a second time.
+    await render();
+    await chooseCenter('740');
+    await chooseClass('Yoga');
+    await chooseSlot('wednesday|17:00');
+    await act(async () => repeatOption('repeat-once').click());
+    expect(repeatOption('repeat-once').getAttribute('aria-checked')).toBe('true');
+    await clickAdd();
+
+    expect(posts).toEqual([
+      {
+        url: '/api/subscriptions',
+        body: {
+          className: 'Yoga',
+          center: 'Tapiola',
+          weekday: 'wednesday',
+          startTime: '17:00',
+          once: true,
+        },
+      },
+    ]);
+    expect(repeatOption('repeat-weekly').getAttribute('aria-checked')).toBe('true');
+  });
+
   it('cannot add anything before a slot is picked', async () => {
     await render();
     expect(addDisabled()).toBe(true);

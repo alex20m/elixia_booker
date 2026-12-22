@@ -742,7 +742,8 @@ strong {
   min-width: 0;
 }
 
-label {
+label,
+.field-label {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-alt);

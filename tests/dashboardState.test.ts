@@ -192,6 +192,12 @@ describe('describeUnavailable', () => {
     const message = describeUnavailable('2026-08-11', '2026-08-11')!;
     expect(message).toMatch(/one-off|later date/i);
   });
+
+  it('does not promise a later date for a class booked only once', () => {
+    const message = describeUnavailable('2026-08-11', '2026-08-11', true)!;
+    expect(message).toContain('2026-08-11');
+    expect(message).not.toMatch(/later date/i);
+  });
 });
 
 describe('formatClassDate', () => {

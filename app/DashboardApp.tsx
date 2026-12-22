@@ -374,7 +374,11 @@ function ClassList({ view, refresh }: { view: DashboardView; refresh: () => Prom
         // Superseded by `unlisted` when both apply: a class Elixia has
         // withdrawn altogether is the more serious fact, and showing both
         // would say the same thing about the same date twice.
-        const unavailable = unlisted ? null : describeUnavailable(s.nextClassDate, s.unavailableClassDate);
+        const unavailable = unlisted ? null : describeUnavailable(
+              s.nextClassDate,
+              s.unavailableClassDate,
+              s.onceOnDate !== undefined,
+            );
         const status = classStatus({
           enabled: s.enabled,
           notFound: Boolean(unlisted) || Boolean(unavailable),
@@ -395,6 +399,7 @@ function ClassList({ view, refresh }: { view: DashboardView; refresh: () => Prom
                   <div className="class-name">{s.className}</div>
                   {s.instructorName && <div className="class-instructor">with {s.instructorName}</div>}
                   <div className="class-location">{s.center}</div>
+                  {s.onceOnDate && <div className="class-location">Booked once, not weekly</div>}
                   <div className={status.emphasize ? 'class-status is-open' : 'class-status'}>
                     {status.text}
                   </div>

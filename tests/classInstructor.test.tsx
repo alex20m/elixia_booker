@@ -125,3 +125,20 @@ describe('who is running the class', () => {
     expect(row.querySelector('.class-instructor')).toBeNull();
   });
 });
+
+describe('telling a one-off booking from a weekly one', () => {
+  it('marks the class that will only be booked once, and only that one', async () => {
+    const weekly = baseView.subscriptions[0]!;
+    stubFetch({
+      ...baseView,
+      subscriptions: [weekly, { ...weekly, id: 'sub-2', onceOnDate: '2026-08-11' }],
+    });
+
+    await act(async () => {
+      root.render(<DashboardApp />);
+    });
+
+    const rows = [...container.querySelectorAll('#subs-list .row')];
+    expect(rows.map((row) => /Booked once/.test(row.textContent ?? ''))).toEqual([false, true]);
+  });
+});

@@ -43,6 +43,8 @@ export interface NewSubscription {
   startTime: string;
   priority: number;
   bookingWindowDays?: number;
+  /** Book only this class date (YYYY-MM-DD); absent means every week. */
+  onceOnDate?: string;
 }
 
 /** Raised when the unique index rejects a duplicate class. */
@@ -76,6 +78,18 @@ export interface Repo {
 
   listSubscriptions(userId: string): Promise<Subscription[]>;
   createSubscription(subscription: NewSubscription): Promise<Subscription>;
+  /**
+   * Put a finished one-time class back to work, for a new date or (null) every
+   * week, clearing whatever was left over from last time. Null if not found.
+   *
+   * Reuses the row because the unique index allows one per class, and deleting
+   * the finished one would cut its booking history loose.
+   */
+  restartSubscription(
+    userId: string,
+    id: string,
+    onceOnDate: string | null,
+  ): Promise<Subscription | null>;
   deleteSubscription(userId: string, id: string): Promise<boolean>;
   setSubscriptionEnabled(userId: string, id: string, enabled: boolean): Promise<boolean>;
   /** Records when a class went missing from the schedule; null once it is back. */

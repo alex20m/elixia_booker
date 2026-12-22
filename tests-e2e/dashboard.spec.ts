@@ -69,6 +69,18 @@ test('adds a class and shows it in Upcoming bookings, then removes it', async ({
   await expect(subscriptionRow(page, 'Bodypump')).toHaveCount(0, { timeout: 10_000 });
 });
 
+test('adds a class to be booked just once, and says so on its row', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Just once' }).click();
+  await addClass(page, { center: 'Tapiola', className: 'Bodypump', slotLabel: 'Monday 09:00' });
+
+  const row = subscriptionRow(page, 'Bodypump');
+  await expect(row).toContainText('Booked once, not weekly', { timeout: 10_000 });
+  await expect(page.getByRole('radio', { name: 'Every week' })).toBeChecked();
+
+  await row.getByRole('button', { name: 'Remove' }).click();
+  await expect(subscriptionRow(page, 'Bodypump')).toHaveCount(0, { timeout: 10_000 });
+});
+
 test('pauses a class without losing it, then resumes it', async ({ page }) => {
   await addClass(page, {
     center: 'Tapiola',

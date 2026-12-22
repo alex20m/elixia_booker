@@ -815,6 +815,133 @@ describe('managing classes', () => {
   });
 });
 
+describe('a class booked only once', () => {
+  // Now is Tue 4 Aug 08:00 in Helsinki; the 11 Aug class opens at 09:00 today.
+  const ONCE = { ...BODYPUMP, once: true };
+  const WEEK_MS = 7 * 86_400_000;
+
+  const pendingReleases = async (): Promise<string[]> =>
+    (await repo.claimDue(nowMs, nowMs + 30 * 86_400_000, nowMs)).map((e) => e.classDate);
+
+  async function bookIt(profile: ConfiguredProfile): Promise<Subscription> {
+    const sub = await addSubscription(config, profile, ONCE, nowMs);
+    setNow(Date.parse('2026-08-04T05:59:30Z'));
+    expect(await runDueBookings(config, nowMs, instantClock())).toBe(1);
+    setNow(Date.parse('2026-08-04T06:05:00Z'));
+    return sub;
+  }
+
+  it('schedules the next booking and no later one', async () => {
+    const profile = await linkedProfile();
+    await addSubscription(config, profile, ONCE, nowMs);
+
+    const view = await buildDashboard(config, profile, nowMs);
+    expect(view.subscriptions).toHaveLength(1);
+    expect(view.subscriptions[0]).toMatchObject({
+      onceOnDate: '2026-08-11',
+      nextClassDate: '2026-08-11',
+      nextReleaseAt: '2026-08-04T06:00:00.000Z',
+    });
+    expect(await pendingReleases()).toEqual(['2026-08-11']);
+  });
+
+  it('still books every week when it is not asked for once', async () => {
+    const profile = await linkedProfile();
+    await addSubscription(config, profile, BODYPUMP, nowMs);
+    expect((await pendingReleases()).slice(0, 2)).toEqual(['2026-08-11', '2026-08-18']);
+  });
+
+  it('books it, then leaves the upcoming list and is never scheduled again', async () => {
+    const profile = await linkedProfile();
+    await bookIt(profile);
+
+    expect((await repo.listHistory(profile.id))[0]).toMatchObject({
+      outcome: 'booked',
+      classDate: '2026-08-11',
+    });
+    expect((await buildDashboard(config, profile, nowMs)).subscriptions).toEqual([]);
+    await reindexProfile(config, profile, nowMs);
+    expect(await pendingReleases()).toEqual([]);
+  });
+
+  it('keeps the booking tied to its class, so a later cancellation is still noticed', async () => {
+    const profile = await linkedProfile();
+    const sub = await bookIt(profile);
+    expect((await repo.listHistory(profile.id))[0]!.subscriptionId).toBe(sub.id);
+    expect((await repo.listSubscriptions(profile.id)).map((s) => s.id)).toEqual([sub.id]);
+  });
+
+  it('does not roll on to the next week when it was paused through its release', async () => {
+    const profile = await linkedProfile();
+    const sub = await addSubscription(config, profile, ONCE, nowMs);
+    await mutateSubscription(config, profile, sub.id, 'toggle', nowMs);
+    setNow(nowMs + 2 * 3_600_000);
+    await repo.setSubscriptionEnabled(profile.id, sub.id, true);
+    await reindexProfile(config, profile, nowMs);
+    expect(await pendingReleases()).toEqual([]);
+  });
+
+  it('can be added again once it is done, for the following date', async () => {
+    const profile = await linkedProfile();
+    await bookIt(profile);
+
+    const again = await addSubscription(config, profile, ONCE, nowMs);
+    expect(again.onceOnDate).toBe('2026-08-18');
+    expect((await buildDashboard(config, profile, nowMs)).subscriptions).toHaveLength(1);
+    expect(await pendingReleases()).toEqual(['2026-08-18']);
+  });
+
+  it('can be added as a weekly class once it is done', async () => {
+    const profile = await linkedProfile();
+    await bookIt(profile);
+
+    const weekly = await addSubscription(config, profile, BODYPUMP, nowMs);
+    expect(weekly.onceOnDate).toBeUndefined();
+    expect(await pendingReleases()).toEqual(['2026-08-18']);
+    setNow(nowMs + WEEK_MS);
+    await reindexProfile(config, profile, nowMs);
+    expect(await pendingReleases()).toEqual(['2026-08-25']);
+  });
+
+  it('is refused as a duplicate while it is still waiting to be booked', async () => {
+    const profile = await linkedProfile();
+    await addSubscription(config, profile, ONCE, nowMs);
+    await expect(addSubscription(config, profile, ONCE, nowMs)).rejects.toThrow(/already added/);
+    await expect(addSubscription(config, profile, BODYPUMP, nowMs)).rejects.toThrow(/already added/);
+  });
+
+  it('keeps its date when the membership window changes', async () => {
+    // 14 days to 7 pushes the release a week later, not on to another class.
+    const premium = await updateSettings(
+      config, await linkedProfile(), { bookingWindowDays: 14 }, nowMs,
+    );
+    const sub = await addSubscription(config, premium, ONCE, nowMs);
+    expect(sub.onceOnDate).toBe('2026-08-18');
+
+    const basic = await updateSettings(config, premium, { bookingWindowDays: 7 }, nowMs);
+    const [row] = (await buildDashboard(config, requireConfigured(basic), nowMs)).subscriptions;
+    expect(row).toMatchObject({
+      nextClassDate: '2026-08-18',
+      nextReleaseAt: '2026-08-11T06:00:00.000Z',
+    });
+  });
+
+  it('is not reported as withdrawn after it is done', async () => {
+    const profile = await linkedProfile();
+    await bookIt(profile);
+    setNow(nowMs + WEEK_MS);
+    const listClassesSpy = vi
+      .spyOn(MockElixiaClient.prototype, 'listClasses')
+      .mockResolvedValue([]);
+    try {
+      await reviewListedClasses(config, profile, nowMs);
+    } finally {
+      listClassesSpy.mockRestore();
+    }
+    expect((await repo.listSubscriptions(profile.id))[0]!.unlistedSinceMs).toBeUndefined();
+  });
+});
+
 describe('isolation between users', () => {
   it('does not show one user the other’s classes', async () => {
     const alice = await linkedProfile(USER_ID, 'alice@example.com');
